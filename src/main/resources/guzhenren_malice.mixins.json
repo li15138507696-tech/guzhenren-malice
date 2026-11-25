@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "net.guzhenren.malice.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["HundredMonsterDeathMixin", "HundredTameDeathMixin", "HundredSoulDropMixin", "HundredBlockBreakMixin", "HundredNativeBossBarMixin", "HundredNativeBossBarXiongShabaihuMixin", "HundredNativeBossBarBumieXuanwuMixin", "HundredNativeBossBarFengLeiHuangMixin", "HundredNativeBossBarHhongTaoMixin", "HundredNativeBossBarJiFengMixin", "HundredFinalBossMixin", "HundredBossQueueMixin", "HundredBossEntityTickMixin", "HundredBossLevelMixin", "HundredBossEffectsMixin", "HundredBossGongbeiMixin", "HundredBossSpawnMixin", "HundredBossChildSaveMixin", "HundredBossPlayerMixin", "HundredDropSuppressionMixin", "HundredLootSourceMixin", "HundredNativeLootSourceMixin", "DisabledAccessoryCapabilityMixin", "DisabledAccessorySlotsMixin", "DisabledAccessoryPresenceMixin", "DisabledAccessoryRecipesMixin"],
+  "injectors": {"defaultRequire": 1}
+}

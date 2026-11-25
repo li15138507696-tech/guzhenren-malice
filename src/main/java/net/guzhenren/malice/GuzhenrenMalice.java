@@ -10,13 +10,8 @@ import org.slf4j.LoggerFactory;
 /**
  * 蛊真人 × 莱特兰恶意 的适配附属。
  *
- * <p>本 mod 不做两件事之外的任何事情：
- * <ol>
- *   <li>把 {@code data/guzhenren/l2hostility_config/entity/guzhenren_malice.json}
- *       里的三档怪物配置交给恶意（等级下限、血量/攻击倍率、词条白名单）；</li>
- *   <li>在恶意分配完等级之后，按玩家选的难度档位再乘一次等级。</li>
- * </ol>
- * 不改本体任何基础属性，也不改本体任何一个类。
+ * <p>三档妖兽接入、四档世界难度，以及首次建立挑战数据时默认开启的百天兽潮。
+ * 强度复用L2，不修改本体基础属性；9.8专用Mixin只隔离带模式标记实体的死亡掉落尾部。
  */
 @Mod(GuzhenrenMalice.MODID)
 public class GuzhenrenMalice {
@@ -25,10 +20,17 @@ public class GuzhenrenMalice {
     public static final Logger LOGGER = LoggerFactory.getLogger("guzhenren_malice");
 
     public GuzhenrenMalice(IEventBus modBus, ModContainer container) {
+        modBus.addListener(net.guzhenren.malice.hundred.HundredBossInventory::register);
+        modBus.addListener(DisabledAccessories::creative);
+        NeoForge.EVENT_BUS.register(DisabledAccessories.class);
+        container.registerConfig(net.neoforged.fml.config.ModConfig.Type.COMMON,
+                net.guzhenren.malice.hundred.HundredConfig.SPEC);
+        NeoForge.EVENT_BUS.register(net.guzhenren.malice.hundred.HundredController.class);
+        NeoForge.EVENT_BUS.register(net.guzhenren.malice.hundred.HundredFinalBoss.class);
         NeoForge.EVENT_BUS.register(MaliceEvents.class);
         NeoForge.EVENT_BUS.register(MaliceCommands.class);
         NeoForge.EVENT_BUS.register(MaliceDiagnostics.class);
         NeoForge.EVENT_BUS.register(MaliceWelcome.class);
-        LOGGER.info("[蛊真人×恶意] 适配已加载：三档怪物 + 四档可切换难度");
+        LOGGER.info("[蛊界100天] 适配已加载：三档怪物 + 四档难度 + 百天兽潮（新挑战默认开启）");
     }
 }

@@ -34,21 +34,27 @@ public final class MaliceDiagnostics {
         Difficulty diff = DifficultyState.get(server).current();
 
         GuzhenrenVersion version = GuzhenrenVersion.detect();
-        GuzhenrenMalice.LOGGER.info("[蛊真人×恶意] 数据检查: 普通={} 精英={} 妖王={} 排除={} ｜ l2hostility:whitelist={} ｜ 当前难度={}(×{})",
+        GuzhenrenMalice.LOGGER.info("[蛊界100天] 数据检查: 普通={} 精英={} 妖王={} 排除={} ｜ l2hostility:whitelist={} ｜ 当前难度={}(×{})",
                 normal, elite, boss, exclude, whitelist, diff.cn(), diff.levelMul());
-        GuzhenrenMalice.LOGGER.info("[蛊真人×恶意] 识别到本体 {} —— {}", version.label(), version.note());
+        GuzhenrenMalice.LOGGER.info("[蛊界100天] 识别到本体 {} —— {}", version.label(), version.note());
 
         String packed = packedVariant();
         if (packed != null && !packed.equals(version.key())) {
-            GuzhenrenMalice.LOGGER.warn("[蛊真人×恶意] 装错包了：这个 jar 是给本体 {} 用的，实际本体是 {}。"
-                    + "请换成 guzhenren_malice-<版本>-mc{} 那个包。", packed, version.label(), version.key());
+            GuzhenrenMalice.LOGGER.warn("[蛊界100天] 装错包了：这个 jar 是给本体 {} 用的，实际本体是 {}。"
+                    + "请换成 蛊界100天-<模组版本>-{} 那个包。", packed, version.label(), version.label());
         }
 
-        if (normal + elite + boss == 0) {
-            GuzhenrenMalice.LOGGER.error("[蛊真人×恶意] 三个分档标签一条都没解析出来：本体没装，或数据包没加载。");
+        reportTagCounts(normal,elite,boss,whitelist);
+    }
+
+    private static void reportTagCounts(int normal,int elite,int boss,int whitelist) {
+        if (normal < 0 || elite < 0 || boss < 0) {
+            GuzhenrenMalice.LOGGER.error("[蛊界100天] 分档标签缺失：普通={} 精英={} 妖王={}；检查数据包是否加载失败。",normal,elite,boss);
+        } else if (normal + elite + boss == 0) {
+            GuzhenrenMalice.LOGGER.error("[蛊界100天] 三个分档标签一条都没解析出来：本体没装，或数据包没加载。");
         }
-        if (whitelist == 0) {
-            GuzhenrenMalice.LOGGER.error("[蛊真人×恶意] l2hostility:whitelist 为空：恶意的 MobTraitCap 不会挂到本体妖兽上，"
+        if (whitelist <= 0) {
+            GuzhenrenMalice.LOGGER.error("[蛊界100天] l2hostility:whitelist 为空：恶意的 MobTraitCap 不会挂到本体妖兽上，"
                     + "怪头顶不会显示等级。检查 data/l2hostility/tags/entity_type/whitelist.json 是否被别的数据包 replace 掉了。");
         }
     }

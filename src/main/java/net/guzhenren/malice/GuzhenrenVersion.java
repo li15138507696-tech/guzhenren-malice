@@ -33,6 +33,8 @@ public enum GuzhenrenVersion {
     V1020("10.20",
             "本体与 10.4 是同一个内嵌 jar；库层新增势力/任务/世界地图（+439 类），"
                     + "据点与任务生成的妖兽不经过 finalizeSpawn，必须靠补挂保险丝"),
+    /** Fingerprint of the supplied 11.22 library, whose mod version is still 0.1. */
+    V1122("11.22", "宗门家族优化版；656种实体，库层含扩展高度与势力系统"),
     /** 认不出来的版本。 */
     UNKNOWN("未知", "没匹配到任何已知指纹，按最保守的方式跑（全部标签 + 补挂保险丝）");
 
@@ -54,6 +56,7 @@ public enum GuzhenrenVersion {
             case V98 -> "98";
             case V104 -> "104";
             case V1020 -> "1020";
+            case V1122 -> "1122";
             case UNKNOWN -> "unknown";
         };
     }
@@ -72,7 +75,9 @@ public enum GuzhenrenVersion {
         }
         try {
             GuzhenrenVersion v;
-            if (hasEntity("jiang_shi_gu_xiu")) {
+            if (is1122Library()) {
+                v = V1122;
+            } else if (hasEntity("jiang_shi_gu_xiu")) {
                 v = V98;
             } else if (hasClass("com.guzhenrenlibrary.faction.FactionNpcManager")) {
                 v = V1020;
@@ -98,6 +103,17 @@ public enum GuzhenrenVersion {
             Class.forName(name, false, GuzhenrenVersion.class.getClassLoader());
             return true;
         } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static boolean is1122Library() {
+        try (var in = Class.forName("com.guzhenrenlibrary.height.HeightSaveFormat",false,
+                GuzhenrenVersion.class.getClassLoader()).getResourceAsStream("HeightSaveFormat.class")) {
+            return in != null && java.util.HexFormat.of().formatHex(
+                    java.security.MessageDigest.getInstance("SHA-256").digest(in.readAllBytes()))
+                    .equals("54c2b45d3014a43e4b1374bf7ebafea1579d520a073a6ce20714a5c0d7dbb1ee");
+        } catch (ClassNotFoundException | java.io.IOException | java.security.NoSuchAlgorithmException e) {
             return false;
         }
     }

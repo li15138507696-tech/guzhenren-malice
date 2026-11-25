@@ -10,12 +10,17 @@ import net.minecraft.world.entity.EntityType;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 
 import java.util.Set;
+import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.OwnableEntity;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.guzhenren.malice.hundred.HundredGrowth;
+import net.guzhenren.malice.hundred.HundredSafety;
 
 /**
  * 恶意初始化钩子。等级倍率只处理 INIT 阶段：该阶段提供新计算的原始等级；
@@ -31,6 +36,8 @@ public final class MaliceEvents {
 
     /** 已经做过一次「能力是否挂载」诊断的实体类型（每种只记一条日志）。 */
     private static final Set<EntityType<?>> PROBED = ConcurrentHashMap.newKeySet();
+    private record PendingAttachment(LivingEntity entity,int dueTick) {}
+    private static final Map<MinecraftServer,Queue<PendingAttachment>> ATTACHMENTS=new ConcurrentHashMap<>();
 
     private MaliceEvents() {
     }
@@ -52,7 +59,7 @@ public final class MaliceEvents {
             return;
         }
         EntityType<?> type = entity.getType();
-        if (!MaliceTags.isTiered(type)) {
+        if (!MaliceTags.isTiered(type) && !net.guzhenren.malice.hundred.HundredFinalBoss.isBoss(entity)) {
             return;
         }
 
@@ -64,16 +71,34 @@ public final class MaliceEvents {
             } catch (Throwable t) {
                 attached = false;
             }
-            GuzhenrenMalice.LOGGER.info("[蛊真人×恶意] 首次见到 {}：恶意能力{}",
+            GuzhenrenMalice.LOGGER.info("[蛊界100天] 首次见到 {}：恶意能力{}",
                     BuiltInRegistries.ENTITY_TYPE.getKey(type),
                     attached ? "已挂载" : "未挂载 —— 已启用补挂");
         }
 
         // ---- 保险丝：每一只分档妖兽都要过，不能被上面的 PROBED 短路 ----
-        // 放到本 tick 末尾再查一次（让原版/本体的 finalizeSpawn 先跑完），仍缺失就主动补挂。
+        // 延至下一服务器 tick（让 finalizeSpawn 和 addFreshEntity 后的归属赋值先完成），再检查补挂。
         if (event.getLevel() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
-            serverLevel.getServer().execute(() -> ensureAttached(entity));
+            MinecraftServer server=serverLevel.getServer();
+            ATTACHMENTS.computeIfAbsent(server,k->new ConcurrentLinkedQueue<>())
+                    .add(new PendingAttachment(entity,server.getTickCount()+1));
         }
+    }
+
+    @SubscribeEvent
+    public static void onServerTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
+        Queue<PendingAttachment> queue=ATTACHMENTS.get(event.getServer());
+        if(queue==null)return;
+        int now=event.getServer().getTickCount();
+        PendingAttachment pending;
+        while((pending=queue.peek())!=null && now-pending.dueTick()>=0) {
+            queue.poll();ensureAttached(pending.entity());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onServerStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
+        ATTACHMENTS.remove(event.getServer());
     }
 
     @SuppressWarnings("unchecked")
@@ -97,9 +122,16 @@ public final class MaliceEvents {
         if (entity.isRemoved() || !entity.isAlive()) {
             return;
         }
-        if (!MaliceTags.isTiered(entity.getType())) {
+        // 入场事件可能被后续监听器取消；未加入世界的实体也未必带 removed 标记。
+        // 只处理当前维度实际登记的同一对象，避免补挂被取消、卸载或已替换的实体。
+        if (!(entity.level() instanceof net.minecraft.server.level.ServerLevel level)
+                || level.getEntity(entity.getUUID()) != entity) {
             return;
         }
+        if (!MaliceTags.isTiered(entity.getType()) && !net.guzhenren.malice.hundred.HundredFinalBoss.isBoss(entity)) {
+            return;
+        }
+        if (HundredGrowth.protectedEntity(entity)) return;
         try {
             GeneralCapabilityHolder<LivingEntity, MobTraitCap> holder = holder();
             var existing = holder.getExisting(entity);
@@ -112,15 +144,15 @@ public final class MaliceEvents {
             }
             var chunk = ChunkDifficulty.at(entity.level(), entity.blockPosition());
             if (chunk.isEmpty()) {
-                GuzhenrenMalice.LOGGER.warn("[蛊真人×恶意] 补挂跳过 {}：所在区块没有难度数据",
+                GuzhenrenMalice.LOGGER.warn("[蛊界100天] 补挂跳过 {}：所在区块没有难度数据",
                         BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()));
                 return;
             }
             cap.init(entity.level(), entity, chunk.get());
-            GuzhenrenMalice.LOGGER.debug("[蛊真人×恶意] 补挂成功：{}",
+            GuzhenrenMalice.LOGGER.debug("[蛊界100天] 补挂成功：{}",
                     BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()));
         } catch (Throwable t) {
-            GuzhenrenMalice.LOGGER.warn("[蛊真人×恶意] 补挂失败 {}：{}",
+            GuzhenrenMalice.LOGGER.warn("[蛊界100天] 补挂失败 {}：{}",
                     BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()), t.toString());
         }
     }
@@ -131,9 +163,11 @@ public final class MaliceEvents {
         if (entity.level().isClientSide()) {
             return;
         }
-        if (entity.getType().is(MaliceTags.EXCLUDE)) {
+        if (HundredGrowth.protectedEntity(entity)) {
             event.setCanceled(true);
+            return;
         }
+        if(event.getPhase()==HostilityInitEvent.InitPhase.INIT)HundredSafety.prepare(entity,event.getData());
     }
 
     @SubscribeEvent
@@ -145,7 +179,7 @@ public final class MaliceEvents {
         if (entity.level().isClientSide()) {
             return;
         }
-        if (!MaliceTags.isTiered(entity.getType())) {
+        if (!MaliceTags.isTiered(entity.getType()) && !net.guzhenren.malice.hundred.HundredFinalBoss.isBoss(entity)) {
             return;
         }
         // 玩家自己驯服的妖兽不跟着难度膨胀（本体妖兽大多是 TamableAnimal，
@@ -168,7 +202,7 @@ public final class MaliceEvents {
         int base = lv; // INIT（包括 reinit）每次都提供本轮的新原始等级。
 
         double mul = DifficultyState.get(server).current().levelMul();
-        int target = Math.max(1, (int) Math.round(base * mul));
+        int target = HundredGrowth.target(entity, base, mul);
         if (target != lv) {
             cap.setLevel(entity, target);
             // setLevel 只改 MAX_HEALTH 修饰符，当前血量还停在旧上限。

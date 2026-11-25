@@ -20,14 +20,16 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.guzhenren.malice.hundred.BeastTypes;
+import net.guzhenren.malice.hundred.HundredRealms;
+import net.guzhenren.malice.hundred.HundredSafety;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 /**
  * {@code /guzhenren_malice ...} 命令。
  *
- * <p>权限 0：单人档里玩家自己就能调，符合「玩家可以更改难度」的要求；
- * 服务器上不希望玩家乱改，把两处 {@code requires} 的值调成 2 即可。
+ * <p>查询公开；修改要求专用服OP2或集成服务器房主。LAN访客不继承房主权限。
  */
 public final class MaliceCommands {
 
@@ -36,7 +38,8 @@ public final class MaliceCommands {
             ResourceLocation.fromNamespaceAndPath("l2hostility", "hostility_health");
 
     private static final SuggestionProvider<CommandSourceStack> PRESETS =
-            (ctx, builder) -> SharedSuggestionProvider.suggest(Difficulty.names(), builder);
+            (ctx, builder) -> ManagementPermission.canEdit(ctx.getSource())
+                    ? SharedSuggestionProvider.suggest(Difficulty.names(), builder) : builder.buildFuture();
 
     private MaliceCommands() {
     }
@@ -45,11 +48,17 @@ public final class MaliceCommands {
     public static void onRegister(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
         dispatcher.register(Commands.literal("guzhenren_malice")
+                .then(net.guzhenren.malice.hundred.HundredCommands.node())
+                .then(PlayerLevelCommands.node())
                 .then(Commands.literal("info").executes(MaliceCommands::info))
                 .then(Commands.literal("choose").executes(MaliceCommands::choose))
                 .then(Commands.literal("probe")
                         .then(Commands.argument("target", EntityArgument.entity())
                                 .executes(MaliceCommands::probe)))
+                .then(Commands.literal("beasttype")
+                        .executes(MaliceCommands::beastTypes)
+                        .then(Commands.argument("target", EntityArgument.entity())
+                                .executes(MaliceCommands::beastType)))
                 .then(Commands.literal("difficulty")
                         .executes(MaliceCommands::info)
                         // 1.1.2：原来是 StringArgumentType.word()，而 Brigadier 的 word()
@@ -59,6 +68,7 @@ public final class MaliceCommands {
                         // 错误提示都在宣传中文档位，等于给了个按不动的选项。
                         // greedyString 接受任意字符，getString 取值方式不变。
                         .then(Commands.argument("preset", StringArgumentType.greedyString())
+                                .requires(ManagementPermission::canEdit)
                                 .suggests(PRESETS)
                                 .executes(MaliceCommands::set))));
     }
@@ -69,12 +79,43 @@ public final class MaliceCommands {
         ctx.getSource().sendSuccess(() -> Component.literal("蛊真人 × 恶意：当前难度 ")
                 .append(Component.literal("「" + d.cn() + "」").withStyle(d.color()))
                 .append(Component.literal("（怪物恶意等级 ×" + d.levelMul() + "）")), false);
-        ctx.getSource().sendSuccess(() -> Component.literal("可切换：安逸 / 标准 / 凶险 / 噩梦 —— /guzhenren_malice difficulty <档位>"), false);
+        ctx.getSource().sendSuccess(() -> Component.literal(ManagementPermission.canEdit(ctx.getSource())
+                ?"可切换：安逸 / 标准 / 凶险 / 噩梦 —— /guzhenren_malice difficulty <档位>"
+                :"难度为全服共享，仅管理员可修改；查询自己恶意等级：/guzhenren_malice level"), false);
         GuzhenrenVersion ver = GuzhenrenVersion.detect();
         ctx.getSource().sendSuccess(() -> Component.literal("本体版本：")
                 .append(Component.literal(ver.label()).withStyle(ChatFormatting.AQUA))
                 .append(Component.literal(" —— " + ver.note()).withStyle(ChatFormatting.GRAY)), false);
         ctx.getSource().sendSuccess(() -> Component.literal("查某只怪有没有吃到恶意：/guzhenren_malice probe <实体>"), false);
+        return 1;
+    }
+
+    /** 七种战斗类型总览；只读查询，不需要权限。 */
+    private static int beastTypes(CommandContext<CommandSourceStack> ctx) {
+        ctx.getSource().sendSuccess(() -> Component.literal("妖兽战斗类型（1.5.0）："), false);
+        for (BeastTypes.Type t : BeastTypes.Type.values()) {
+            final BeastTypes.Type type = t;
+            ctx.getSource().sendSuccess(() -> Component.literal("· " + type.cn + "：" + type.note)
+                    .append(Component.literal(String.format("（速度×%.2f 护甲+%.0f 击退抗性%.2f 攻击×%.2f）",
+                            type.speedMul(), type.armorBonus(), type.knockbackResist(), type.attackMul()))
+                            .withStyle(ChatFormatting.GRAY)), false);
+        }
+        ctx.getSource().sendSuccess(() -> Component.literal("查某只实体：/guzhenren_malice beasttype <实体>"), false);
+        return 1;
+    }
+
+    private static int beastType(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        Entity target = EntityArgument.getEntity(ctx, "target");
+        String path = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).getPath();
+        BeastTypes.Type type = BeastTypes.type(path);
+        int realm = target instanceof LivingEntity living ? HundredSafety.realmOf(living) : -1;
+        ctx.getSource().sendSuccess(() -> Component.literal("实体 " + path + " → 战斗类型「" + type.cn + "」"
+                + (BeastTypes.known(path) ? "" : "（不在类型表内，按力量型默认处理）")), false);
+        ctx.getSource().sendSuccess(() -> Component.literal("特点：" + type.note), false);
+        ctx.getSource().sendSuccess(() -> Component.literal("可用词条：" + String.join("、", type.traits()))
+                .withStyle(ChatFormatting.GRAY), false);
+        ctx.getSource().sendSuccess(() -> Component.literal("境界：" + (realm < 0
+                ? "非百天兽潮实体（或尚未标记境界）" : HundredRealms.name(realm))), false);
         return 1;
     }
 
@@ -155,19 +196,18 @@ public final class MaliceCommands {
     }
 
     /**
-     * 谁能改难度：单人存档任何人，专用服务器需要 OP（等级 2）。
+     * 谁能改难度：单人房主，或权限等级2以上的管理员；LAN访客不继承权限。
      *
      * <p>难度是<b>整张存档共享</b>的，权限 0 会让任何玩家都能把别人的世界切成噩梦，
      * 所以这里按服务器类型分流。
      */
     private static boolean canChange(CommandSourceStack src) {
-        MinecraftServer server = src.getServer();
-        return server != null && (server.isSingleplayer() || src.hasPermission(2));
+        return ManagementPermission.canEdit(src);
     }
 
     private static int set(CommandContext<CommandSourceStack> ctx) {
         if (!canChange(ctx.getSource())) {
-            ctx.getSource().sendFailure(Component.literal("难度是全存档共享的，专用服务器上只有 OP 能改（权限等级 2）。"));
+            ctx.getSource().sendFailure(Component.literal("难度是全存档共享的，仅管理员（权限等级2）或单人房主可修改。"));
             return 0;
         }
         String raw = StringArgumentType.getString(ctx, "preset");

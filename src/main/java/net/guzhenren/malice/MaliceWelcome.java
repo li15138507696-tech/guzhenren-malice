@@ -1,6 +1,8 @@
 package net.guzhenren.malice;
 
 import java.util.Locale;
+import java.util.ArrayList;
+import java.util.List;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
@@ -43,8 +45,15 @@ public final class MaliceWelcome {
 
     /** 把四档按钮推给玩家。 */
     public static void sendChooser(ServerPlayer player, DifficultyState state) {
-        player.sendSystemMessage(Component.literal("—— 蛊真人 × 莱特兰恶意 ——").withStyle(ChatFormatting.LIGHT_PURPLE));
-        player.sendSystemMessage(Component.literal("请选择怪物难度（点一下即可，之后随时能用命令改）：")
+        chooserLines(player,state).forEach(player::sendSystemMessage);
+    }
+    public static List<Component> chooserLines(ServerPlayer player,DifficultyState state){
+        if(!ManagementPermission.canEdit(player.createCommandSourceStack()))return List.of(
+            Component.literal("当前怪物难度："+state.current().cn()+"；多人服务器仅管理员可修改。"),
+            Component.literal("查询自己的恶意等级：/guzhenren_malice level"));
+        List<Component> lines=new ArrayList<>();
+        lines.add(Component.literal("—— 蛊界100天 ——").withStyle(ChatFormatting.LIGHT_PURPLE));
+        lines.add(Component.literal("请选择怪物难度（整张存档共享；只影响新初始化怪物）：")
                 .withStyle(ChatFormatting.GRAY));
 
         Component line = Component.literal("");
@@ -60,8 +69,10 @@ public final class MaliceWelcome {
                                             + "（当前：" + state.current().cn() + "）"))));
             line = line.copy().append(button);
         }
-        player.sendSystemMessage(line);
-        player.sendSystemMessage(Component.literal("安逸=新手 ｜ 标准=默认 ｜ 凶险=老手 ｜ 噩梦=找虐。"
+        lines.add(line);
+        lines.add(Component.literal("安逸=新手 ｜ 标准=默认 ｜ 凶险=老手 ｜ 噩梦=找虐。"
                 + "命令：/guzhenren_malice difficulty <档位>").withStyle(ChatFormatting.DARK_GRAY));
+        lines.add(Component.literal("原生玩家恶意基础等级：/guzhenren_malice level <数值> [玩家]；查询自己省略参数。"));
+        return lines;
     }
 }
