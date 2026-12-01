@@ -8,7 +8,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandlerModifiable;
 
-/** Optional bridge to the supplied 11.22 NPC caster; never loads library classes on 9.8. */
+/** NPC caster bridge shared by 11.22 and the sect update. */
 public final class Hundred1122 {
     private Hundred1122() {}
     private static final class Api {
@@ -25,7 +25,10 @@ public final class Hundred1122 {
             } catch(ReflectiveOperationException e){throw new ExceptionInInitializerError(e);}
         }
     }
-    public static boolean enabled(){return GuzhenrenVersion.detect()==GuzhenrenVersion.V1122;}
+    public static boolean enabled(){
+        var version=GuzhenrenVersion.detect();
+        return version==GuzhenrenVersion.V1122||version==GuzhenrenVersion.VSECT;
+    }
     public static Entity owner(Entity entity){
         if(!enabled()||!Api.CASTER.isInstance(entity))return entity;
         try{return (Entity)Api.OWNER.invoke(entity);}

@@ -1,10 +1,10 @@
-﻿param([ValidateSet('98','104','1122')][string]$Variant='104')
+﻿param([ValidateSet('98','104','1122','sect')][string]$Variant='104')
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root=Split-Path -Parent $PSScriptRoot
 $version=((Get-Content -LiteralPath "$root\version.properties" | Where-Object {$_ -match '^version='}) -split '=',2)[1].Trim()
-$nativeLabel=if($Variant -eq '1122'){'11.22'}elseif($Variant -eq '104'){'10.4'}else{'9.8'}
+$nativeLabel=if($Variant -eq 'sect'){'宗门更新'}elseif($Variant -eq '1122'){'11.22'}elseif($Variant -eq '104'){'10.4'}else{'9.8'}
 $base=Join-Path $root "build\libs\蛊界100天-$version-$nativeLabel.jar"
 $path=Join-Path $root "build\libs\蛊界100天-$version-$nativeLabel-整合.jar"
 if(!(Test-Path -LiteralPath $base)){throw "Build the normal $Variant jar first: $base"}

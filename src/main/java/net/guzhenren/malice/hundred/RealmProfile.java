@@ -5,11 +5,14 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -196,16 +199,30 @@ public final class RealmProfile {
         if (server == null) return;
         HundredState state = HundredState.get(server);
         if (state.phase != HundredState.Phase.ACTIVE || !state.current(source.getUUID())) return;
-        var target = HundredController.targetFor(source);
+        // While tactical movement owns this raid beast, reuse its validated target.
+        // Summons do not trigger another roster or proximity search outside the stagger.
+        ServerPlayer target;
+        if (HundredConfig.INSTINCT_RAID.get() && source instanceof PathfinderMob && !HundredFinalBoss.isBoss(source)) {
+            target = source.getTarget() instanceof ServerPlayer player && HundredController.instinctRaidTarget(source, player)
+                    ? player : null;
+        } else target = HundredController.targetFor(source);
         if (target == null) return;
         for (int i = 0; i < count; i++) HundredSpawner.spawnMinion(level, target, state);
     }
 
     private static void expireMinion(Mob mob) {
-        long until = mob.getPersistentData().getLong(HundredSafety.MINION_UNTIL);
-        if (until <= 0) return;
-        if (mob.level().getGameTime() < until) return;
-        mob.discard();
+        if (!(mob.level() instanceof ServerLevel level) || !mob.isAlive() || mob.isRemoved()) return;
+        var tags = mob.getPersistentData();
+        if (!tags.contains(HundredSafety.MINION_UNTIL, Tag.TAG_LONG)) return;
+        long now = level.getGameTime(), until = tags.getLong(HundredSafety.MINION_UNTIL);
+        if (until <= 0 || now < until) return;
+        var id = mob.getUUID();
+        var state = HundredState.get(level.getServer());
+        if (state.releaseExpiredMinion(id, level.dimension().location().toString(), tags, now, level.getEntity(id) == mob)) {
+            // discard is non-death: do not forward it to damage, kill, reward or death hooks.
+            mob.discard();
+            forget(mob);
+        }
     }
 
     /** Called when a raid beast leaves the world so the aura bookkeeping does not retain it. */

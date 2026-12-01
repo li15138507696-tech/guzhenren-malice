@@ -26,6 +26,7 @@ public class GuzhenrenMalice {
         container.registerConfig(net.neoforged.fml.config.ModConfig.Type.COMMON,
                 net.guzhenren.malice.hundred.HundredConfig.SPEC);
         NeoForge.EVENT_BUS.register(net.guzhenren.malice.hundred.HundredController.class);
+        NeoForge.EVENT_BUS.register(net.guzhenren.malice.hundred.HundredInstinctMount.class);
         NeoForge.EVENT_BUS.register(net.guzhenren.malice.hundred.HundredFinalBoss.class);
         NeoForge.EVENT_BUS.register(MaliceEvents.class);
         NeoForge.EVENT_BUS.register(MaliceCommands.class);

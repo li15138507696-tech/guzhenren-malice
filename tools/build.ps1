@@ -1,4 +1,4 @@
-﻿param([switch]$TestsOnly,[string]$NeoForgeVersion='21.1.259',[ValidateSet('98','104','1122')][string]$Variant='98')
+﻿param([switch]$TestsOnly,[string]$NeoForgeVersion='21.1.259',[ValidateSet('98','104','1122','sect')][string]$Variant='98')
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
@@ -8,7 +8,7 @@ $javac=Join-Path $jdk.FullName 'bin\javac.exe'
 $java=Join-Path $jdk.FullName 'bin\java.exe'
 $testOut=Join-Path $root 'build\test-classes'
 New-Item -ItemType Directory -Path $testOut -Force | Out-Null
-$pure=@('HundredRules','HundredClock','HundredGroups','HundredRealms','HundredBossQueue','HundredPhases','SpawnDiagnostics','RewardRules','BeastTypes') | ForEach-Object {"$root\src\main\java\net\guzhenren\malice\hundred\$_.java"}
+$pure=@('HundredRules','HundredClock','HundredGroups','HundredRealms','HundredBossQueue','HundredPhases','SpawnDiagnostics','RewardRules','BeastTypes','BeastInstinctRules') | ForEach-Object {"$root\src\main\java\net\guzhenren\malice\hundred\$_.java"}
 $pure+=Join-Path $root 'src\main\java\net\guzhenren\malice\ManagementRules.java'
 $tests=Get-ChildItem -LiteralPath "$root\tests" -Filter '*.java' | Select-Object -ExpandProperty FullName
 & $javac -encoding UTF-8 --release 21 -d $testOut @pure @tests
@@ -32,7 +32,7 @@ if(!(Test-Path -LiteralPath $profilePath)){
     # Never carry its native mod input into a build for another version.
     $previous=(Get-Content -LiteralPath "$root\build\classpath.txt" -Raw -Encoding UTF8).Trim() -split ';'
     foreach($p in $previous){
-        if($p -match '[\\/]build[\\/]inputs[\\/]|compat-10[24][\\/]guzhenren-10[24]-inner\.jar|net[\\/]neoforged[\\/]neoforge'){continue}
+        if($p -match '[\\/]build[\\/]inputs[\\/]|[\\/]compat-(104|1122|sect)[\\/]guzhenren-[^\\/]+-inner\.jar$|net[\\/]neoforged[\\/]neoforge'){continue}
         if(!(Test-Path -LiteralPath $p)){throw "Frozen library missing: $p"}
         $cp.Add($p)
     }
@@ -47,11 +47,11 @@ $curios=Get-ChildItem -LiteralPath "$root\build\runtime-259-test\mods" -Filter '
 if(!$curios){throw 'Actual Curios 9.5.1 dependency missing from isolated runtime'}
 $cp.Add($curios.FullName)
 $nested=[Collections.Generic.List[string]]::new()
-$nativeName=if($Variant -eq '1122'){'guzhenren-1122-inner.jar'}elseif($Variant -eq '104'){'guzhenren-104-inner.jar'}else{'guzhenren蛊真人模组本体9.8.jar'}
+$nativeName=if($Variant -eq '98'){'guzhenren蛊真人模组本体9.8.jar'}else{"guzhenren-$Variant-inner.jar"}
 foreach($name in @($nativeName,'[莱特兰-恶意] l2hostility-3.0.18.jar','l2library-3.0.10.jar')){
     $inputs=Join-Path $root 'build\inputs';New-Item -ItemType Directory -Path $inputs -Force | Out-Null
-    $p=if($Variant -eq '1122' -and $name -eq $nativeName){Join-Path $root "build\compat-1122\$name"}elseif($Variant -eq '104' -and $name -eq $nativeName){Join-Path $root "build\compat-104\$name"}else{Join-Path $inputs $name}
-    if($Variant -eq '1122' -and $name -eq $nativeName -and (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ne '005FE6FC4F89C8ECC9F51BC805D4868112B9472750F1E381067EE6ACC5714E72'){throw '11.22 inner SHA256 mismatch'}
+    $p=if($Variant -ne '98' -and $name -eq $nativeName){Join-Path $root "build\compat-$Variant\$name"}else{Join-Path $inputs $name}
+    if($Variant -in '1122','sect' -and $name -eq $nativeName -and (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ne '005FE6FC4F89C8ECC9F51BC805D4868112B9472750F1E381067EE6ACC5714E72'){throw "$Variant inner SHA256 mismatch"}
     if($Variant -eq '104' -and $name -eq $nativeName -and (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ne 'B6D314D3810B8BC5FCFDBC4F588DB8721F0EFDFC14D27A0A06D88143A01FE2BC'){throw '10.4 inner SHA256 mismatch'}
     if(!(Test-Path -LiteralPath $p)){
         $source=Join-Path $mods $name

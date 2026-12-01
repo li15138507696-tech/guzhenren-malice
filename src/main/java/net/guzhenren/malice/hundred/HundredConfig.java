@@ -19,6 +19,7 @@ public final class HundredConfig {
     public static final ModConfigSpec.BooleanValue ENABLED_BY_DEFAULT, UNVALIDATED_TEST_POOL, GLOBAL_MIXIN_GATE;
     public static final ModConfigSpec.BooleanValue PHASE_WEIGHTS_ENABLED;
     public static final ModConfigSpec.BooleanValue REWARDS_ENABLED;
+    public static final ModConfigSpec.BooleanValue INSTINCT_RAID, INSTINCT_NATIVE_WILD, INSTINCT_OTHER_WILD;
     public static final ModConfigSpec.IntValue[] PHASE_LAST_DAYS=new ModConfigSpec.IntValue[4], PHASE_INTERVAL_DAYS=new ModConfigSpec.IntValue[5];
     public static final ModConfigSpec.ConfigValue<String>[] PHASE_WEIGHTS=new ModConfigSpec.ConfigValue[5];
     public static final ModConfigSpec.ConfigValue<List<? extends String>> BEAST_TYPE_OVERRIDES;
@@ -73,6 +74,11 @@ public final class HundredConfig {
                 "TypeName is one of STRENGTH SPEED POISON FLIGHT DEFENSE GROUP SPECIAL (or its Chinese label).",
                 "No entry means the built-in table in BeastTypes applies.").push("types");
         BEAST_TYPE_OVERRIDES=b.defineListAllowEmpty(List.of("beastTypeOverrides"), List.of(),()->"",o->o instanceof String);
+        b.pop();
+        b.comment("Server-side beast instincts. Each scope can be disabled independently.").push("instinct");
+        INSTINCT_RAID=b.comment("Tactical movement for marked siege beasts; never changes the final boss.").define("raid",true);
+        INSTINCT_NATIVE_WILD=b.comment("Only tier-tagged native beasts; excludes NPCs, pets and ordered units.").define("nativeWild",true);
+        INSTINCT_OTHER_WILD=b.comment("Eligible vanilla and other mods' wild mobs.").define("otherWild",true);
         b.pop();
         INTERVAL_DAYS=b.defineInRange("intervalDays",5,1,50);
         int[] starts={2,1,1,1},peaks={10,6,3,2};

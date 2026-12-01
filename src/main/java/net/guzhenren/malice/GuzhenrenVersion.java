@@ -35,6 +35,7 @@ public enum GuzhenrenVersion {
                     + "据点与任务生成的妖兽不经过 finalizeSpawn，必须靠补挂保险丝"),
     /** Fingerprint of the supplied 11.22 library, whose mod version is still 0.1. */
     V1122("11.22", "宗门家族优化版；656种实体，库层含扩展高度与势力系统"),
+    VSECT("宗门更新", "大爱仙尊宗门更新版；沿用11.22的656种实体，外层库更新"),
     /** 认不出来的版本。 */
     UNKNOWN("未知", "没匹配到任何已知指纹，按最保守的方式跑（全部标签 + 补挂保险丝）");
 
@@ -57,6 +58,7 @@ public enum GuzhenrenVersion {
             case V104 -> "104";
             case V1020 -> "1020";
             case V1122 -> "1122";
+            case VSECT -> "sect";
             case UNKNOWN -> "unknown";
         };
     }
@@ -75,8 +77,11 @@ public enum GuzhenrenVersion {
         }
         try {
             GuzhenrenVersion v;
-            if (is1122Library()) {
-                v = V1122;
+            if (matchesClass("com.guzhenrenlibrary.height.HeightSaveFormat",
+                    "54c2b45d3014a43e4b1374bf7ebafea1579d520a073a6ce20714a5c0d7dbb1ee")) {
+                v = matchesClass("com.guzhenrenlibrary.npc.combat.NpcCombatEvents",
+                        "76e881626b7008928b760d60517f27805e9393c63a4837a5dde249f10114692e")
+                        ? VSECT : V1122;
             } else if (hasEntity("jiang_shi_gu_xiu")) {
                 v = V98;
             } else if (hasClass("com.guzhenrenlibrary.faction.FactionNpcManager")) {
@@ -107,13 +112,13 @@ public enum GuzhenrenVersion {
         }
     }
 
-    private static boolean is1122Library() {
-        try (var in = Class.forName("com.guzhenrenlibrary.height.HeightSaveFormat",false,
-                GuzhenrenVersion.class.getClassLoader()).getResourceAsStream("HeightSaveFormat.class")) {
+    private static boolean matchesClass(String className, String sha256) {
+        ClassLoader loader = GuzhenrenVersion.class.getClassLoader();
+        try (var in = loader.getResourceAsStream(className.replace('.', '/') + ".class")) {
             return in != null && java.util.HexFormat.of().formatHex(
                     java.security.MessageDigest.getInstance("SHA-256").digest(in.readAllBytes()))
-                    .equals("54c2b45d3014a43e4b1374bf7ebafea1579d520a073a6ce20714a5c0d7dbb1ee");
-        } catch (ClassNotFoundException | java.io.IOException | java.security.NoSuchAlgorithmException e) {
+                    .equals(sha256);
+        } catch (java.io.IOException | java.security.NoSuchAlgorithmException e) {
             return false;
         }
     }

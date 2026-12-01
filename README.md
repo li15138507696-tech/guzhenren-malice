@@ -1,5 +1,19 @@
 # 蛊界100天
 
+## 1.9.1 宗门更新适配
+
+《大爱仙尊-（宗门更新）》使用 `build/libs/蛊界100天-1.9.1-宗门更新.jar`。将对应本体和适配包放入客户端及服务端的 `mods`，保留原有恶意及其前置。每端只放一份蛊界100天适配包。运行环境为 Minecraft 1.21.1、NeoForge 21.1.259 和 Java 21。
+
+百天兽潮的测试候选池默认关闭。在独立测试世界体验兽潮时，可将服务端 `config/guzhenren_malice-common.toml` 的 `hundred.allowUnvalidatedPoolInTestWorld` 设为 `true`。
+
+构建时依次执行 `tools/prepare-1122.ps1 -Variant sect`、`tools/build.ps1 -Variant sect`、`tools/verify-1122.ps1 -Variant sect`。本体在其他位置时，可在准备命令中用 `-JarPath` 指定。
+
+## 1.9.0：野兽本能接入
+
+接入用户提供的完整BeastInstinct补丁，保留9.8、10.4、11.22适配及终局六转玄息子。新增野外群体行为、受伤退避、兽潮有限回撤与高阶狂暴，修复11.22原生逃跑冲突。挑战存档升级到schema7并保留旧进度。
+
+构建仍用`tools/build.ps1 -Variant 98|104|1122`，只安装对应本体的一份成品。配置、保存规则及本地验证边界见[1.9.0接入记录](docs/1.9.0-野兽本能接入.md)。
+
 ## 1.8.0：11.22 / 10.4 双版本
 
 产品名为**蛊界100天**；`modId`仍保持`guzhenren_malice`，避免旧存档、配置和指令失效。命名规则见[命名约定](docs/蛊界100天-命名约定.md)。

@@ -31,5 +31,9 @@ config="hundred-runtime-tests.mixins.json"
 # NeoForge's TOML/JSON readers reject a UTF-8 BOM; PS 5.1 Set-Content -Encoding utf8 adds one.
 foreach($meta in "$out\META-INF\neoforge.mods.toml","$out\hundred-runtime-tests.mixins.json"){
   [IO.File]::WriteAllText($meta,[IO.File]::ReadAllText($meta),(New-Object Text.UTF8Encoding($false)))
-}& "$($jdk.FullName)\bin\jar.exe" --create --file "$root\build\runtime-test\mods\hundred-runtime-tests.jar" -C $out .
+}
+# Offline checks share a package with production classes for package-private access.
+# Keep them in testmod-classes for standalone JVM runs, never in the separate NeoForge module.
+& "$($jdk.FullName)\bin\jar.exe" --create --file "$root\build\runtime-test\mods\hundred-runtime-tests.jar" `
+  -C $out META-INF -C $out hundred-runtime-tests.mixins.json -C $out net/guzhenren/malice/test
 if($LASTEXITCODE){throw 'Testmod package failed'}

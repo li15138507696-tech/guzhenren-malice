@@ -2,6 +2,7 @@ package net.guzhenren.malice.hundred;
 
 import java.util.*;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -11,6 +12,7 @@ import net.minecraft.world.BossEvent;
 import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
@@ -53,6 +55,43 @@ public final class HundredController {
         if(!s.current(mob.getUUID())||!mob.level().dimension().location().toString().equals(s.dimension))return null;
         return present(server,s).stream().min(Comparator.comparingDouble(p->p.distanceToSqr(mob))).orElse(null);
     }
+    private static HundredState instinctRaidState(Mob mob) {
+        if(!(mob.level() instanceof ServerLevel level)||!HundredSafety.marked(mob))return null;
+        HundredState state=HundredState.get(level.getServer());
+        return state.current(mob.getUUID()) && state.raid.equals(mob.getPersistentData().getUUID(HundredSafety.RAID))
+                && level.dimension().location().toString().equals(state.dimension) ? state : null;
+    }
+    static boolean instinctRaidActive(Mob mob) {return instinctRaidState(mob)!=null;}
+    static BeastInstinctRules.RaidPressure instinctRaidPressure(Mob mob) {
+        var s=instinctRaidState(mob);
+        if(s==null)return null;
+        // Wave two does not begin until wave one is dead. Use the spawn/kill ledger
+        // so summons never disguise the last two beasts, and unloads aren't counted as kills.
+        int deadThisWave=Math.max(0,s.killed-(s.wave==0?0:s.perWave));
+        int alive=Math.max(0,s.spawned-deadThisWave);
+        return new BeastInstinctRules.RaidPressure(Math.sqrt(mob.distanceToSqr(s.anchorX,s.anchorY,s.anchorZ)),alive);
+    }
+    static Vec3 instinctRaidAnchor(Mob mob) {
+        var s=instinctRaidState(mob);
+        return s==null?null:new Vec3(s.anchorX,s.anchorY,s.anchorZ);
+    }
+    static boolean instinctRaidTarget(Mob mob,LivingEntity target) {
+        if(!(target instanceof ServerPlayer p)||p.level()!=mob.level())return false;
+        var s=instinctRaidState(mob);
+        return s!=null && isParticipant(p,s);
+    }
+    /** Called on a tactical goal's stagger only; walks the raid roster, not the level/player list. */
+    static ServerPlayer instinctRaidFallback(Mob mob) {
+        var s=instinctRaidState(mob);
+        if(s==null||!(mob.level() instanceof ServerLevel level))return null;
+        ServerPlayer nearest=null;double best=Double.POSITIVE_INFINITY;
+        for(UUID id:s.participants) {
+            if(!(level.getEntity(id) instanceof ServerPlayer p)||!isParticipant(p,s))continue;
+            double d=mob.distanceToSqr(p);
+            if(d<best){nearest=p;best=d;}
+        }
+        return nearest;
+    }
     private static void announce(MinecraftServer server,String text) {
         server.getPlayerList().broadcastSystemMessage(Component.literal("[蛊界百天] "+text),false);
         net.guzhenren.malice.GuzhenrenMalice.LOGGER.info("[蛊界百天] {}",text);
@@ -65,7 +104,8 @@ public final class HundredController {
                 +" / 围攻="+s.phase+" 波="+(s.wave+1)+" 击败="+s.killed+"/"+s.totalPlanned
                 +(s.bossPlanned>0?" 首领="+s.bossKilled+"/"+s.bossPlanned:"")
                 +(s.phase==HundredState.Phase.IDLE?"":" / 本场编队="+formationText(s.realmPlan))
-                +" / 本场存活="+s.liveInRaid()+" 全服预留="+s.entities.size()
+                +" / 刷怪占用="+s.spawnReservations()
+                +" 待清理="+(s.entities.size()-s.spawnReservations())
                 +" / 玄息子="+(s.finalBossDefeated?"已击败":s.finalBossSpawned?"已登场":s.finalBossExpected?"待登场":"无")
                 +" / 最近="+s.lastResult+" / 安全池=尚未实战认证（测试候选池="+HundredConfig.UNVALIDATED_TEST_POOL.get()+"）"
                 +(SpawnDiagnostics.empty()?"":" / "+SpawnDiagnostics.line());
@@ -221,7 +261,7 @@ public final class HundredController {
         List<ServerPlayer> targets=present(server,s);if(targets.isEmpty())return;
         ServerLevel level=server.getLevel(ResourceKey.create(Registries.DIMENSION,ResourceLocation.parse(s.dimension)));
         if(level==null){fail(server,s,"目标维度不可用");return;}
-        for(int n=0;n<HundredConfig.BATCH_SIZE.get()&&s.spawned<limit&&s.entities.size()<HundredConfig.GLOBAL_CAP.get();n++) {
+        for(int n=0;n<HundredConfig.BATCH_SIZE.get()&&s.spawned<limit;n++) {
             int index=s.wave*s.perWave+s.spawned;
             if(s.realmPlan.length!=beastCount||index<0||index>=s.realmPlan.length) {
                 fail(server,s,"兽潮编队数据不完整");return;
@@ -260,6 +300,7 @@ public final class HundredController {
         cleanup(server,s);HundredFinalBoss.maintain(server,false);runtime(server).bar.removeAllPlayers();s.setDirty();
     }
     private static void cleanup(MinecraftServer server,HundredState s) {
+        long now=server.overworld().getGameTime();
         for(var entry:new ArrayList<>(s.entities.entrySet())) {
             var dim=ResourceLocation.tryParse(entry.getValue().dimension());if(dim==null)continue;
             ServerLevel level=server.getLevel(ResourceKey.create(Registries.DIMENSION,dim));
@@ -267,12 +308,26 @@ public final class HundredController {
             if(e==null)for(ServerLevel other:server.getAllLevels()) {
                 e=other.getEntity(entry.getKey());if(e!=null)break;
             }
+            // A timer issued to this reservation at spawn is independent of its chunk.
+            // No entity absence alone is evidence of expiry, and no chunk is force-loaded.
+            if((e==null || exactTimedMinion(e,entry.getValue()))
+                    && s.retireTimedReservation(entry.getKey(),entry.getValue(),now)) {
+                if(e instanceof Mob mob){mob.discard();RealmProfile.forget(mob);}
+                continue;
+            }
             if(e instanceof LivingEntity living && (!s.current(e.getUUID())||!HundredSafety.marked(living))) {
                 // UUID + independent mode marker must both match. Never remove natural entities or items.
                 if(HundredSafety.marked(living)){living.discard();RealmProfile.forget(living);}
                 s.entities.remove(entry.getKey());s.setDirty();
             }
         }
+    }
+    private static boolean exactTimedMinion(Entity entity,HundredState.Tracked row) {
+        if(!(entity instanceof Mob mob))return false;
+        var tags=mob.getPersistentData();
+        return tags.hasUUID(HundredSafety.RAID) && row.raid().equals(tags.getUUID(HundredSafety.RAID))
+                && !tags.getBoolean(HundredFinalBoss.BOSS)
+                && tags.contains(HundredSafety.MINION,Tag.TAG_BYTE) && tags.getByte(HundredSafety.MINION)==1;
     }
     private static void updateBar(MinecraftServer server,HundredState s,Runtime r) {
         if(s.phase==HundredState.Phase.IDLE){r.bar.removeAllPlayers();return;}
@@ -294,9 +349,13 @@ public final class HundredController {
         if(!s.current(mob.getUUID())||!mob.getPersistentData().getUUID(HundredSafety.RAID).equals(s.raid)) {
             mob.discard();event.setCanceled(true);s.entities.remove(mob.getUUID());s.setDirty();return;
         }
-        s.entities.put(mob.getUUID(),new HundredState.Tracked(s.raid,event.getLevel().dimension().location().toString()));s.setDirty();
+        var row=s.entities.get(mob.getUUID());
+        if(exactTimedMinion(mob,row) && s.retireTimedReservation(mob.getUUID(),row,server.overworld().getGameTime())){
+            mob.discard();event.setCanceled(true);return;
+        }
+        s.entities.put(mob.getUUID(),new HundredState.Tracked(s.raid,event.getLevel().dimension().location().toString(),row.minionDeadline()));s.setDirty();
         if(runtime(server).goals.add(mob)) {
-            mob.goalSelector.addGoal(0,new HundredChaseGoal(mob));
+            mob.goalSelector.addGoal(HundredFinalBoss.isBoss(mob)?0:HundredInstinctMount.TACTICAL_PRIORITY,new HundredChaseGoal(mob));
             mob.goalSelector.addGoal(1,new HundredRealmGoal(mob));
         }
         // Idempotent: re-asserts the realm/archetype attribute profile after a chunk reload.

@@ -26,7 +26,7 @@ public final class HundredSpawner {
             SpawnDiagnostics.fail(SpawnDiagnostics.Reason.GATE_OFF);
             return false;
         }
-        if(s.entities.size()>=HundredConfig.GLOBAL_CAP.get()) {
+        if(s.spawnReservations()>=HundredConfig.GLOBAL_CAP.get()) {
             SpawnDiagnostics.fail(SpawnDiagnostics.Reason.GLOBAL_CAP);
             return false;
         }
@@ -56,7 +56,7 @@ public final class HundredSpawner {
             SpawnDiagnostics.fail(SpawnDiagnostics.Reason.GATE_OFF);
             return false;
         }
-        if(s.entities.size()>=HundredConfig.GLOBAL_CAP.get()) {
+        if(s.spawnReservations()>=HundredConfig.GLOBAL_CAP.get()) {
             SpawnDiagnostics.fail(SpawnDiagnostics.Reason.GLOBAL_CAP);
             return false;
         }
@@ -70,7 +70,7 @@ public final class HundredSpawner {
             SpawnDiagnostics.fail(SpawnDiagnostics.Reason.GATE_OFF);
             return false;
         }
-        if(s.entities.size()>=HundredConfig.GLOBAL_CAP.get()) {
+        if(s.spawnReservations()>=HundredConfig.GLOBAL_CAP.get()) {
             SpawnDiagnostics.fail(SpawnDiagnostics.Reason.GLOBAL_CAP);
             return false;
         }
@@ -110,13 +110,16 @@ public final class HundredSpawner {
                 mob.getPersistentData().putInt(HundredSafety.ROLE,role);
                 if(boss)mob.getPersistentData().putBoolean(HundredFinalBoss.BOSS,true);
                 else mob.getPersistentData().putInt(HundredSafety.REALM,realm);
+                long minionDeadline=0;
                 if(minion) {
+                    long lifetime=HundredConfig.minionLifetime();
+                    minionDeadline=level.getServer().overworld().getGameTime()+lifetime;
                     mob.getPersistentData().putBoolean(HundredSafety.MINION,true);
                     mob.getPersistentData().putLong(HundredSafety.MINION_UNTIL,
-                            level.getGameTime()+HundredConfig.minionLifetime());
+                            level.getGameTime()+lifetime);
                 }
                 // Mark and reserve BEFORE finalizeSpawn/EntityJoin callbacks.
-                s.entities.put(mob.getUUID(),new HundredState.Tracked(s.raid,s.dimension));s.setDirty();
+                s.entities.put(mob.getUUID(),new HundredState.Tracked(s.raid,s.dimension,minionDeadline));s.setDirty();
                 HundredSafety.prepare(mob,HundredSafety.holder().getOrCreate(mob));
                 EventHooks.finalizeMobSpawn(mob,level,level.getCurrentDifficultyAt(pos),MobSpawnType.EVENT,null);
                 if(mob.isRemoved()||mob.isSpawnCancelled()||HundredGrowth.protectedEntity(mob)||!safe(level,mob,pos)) {

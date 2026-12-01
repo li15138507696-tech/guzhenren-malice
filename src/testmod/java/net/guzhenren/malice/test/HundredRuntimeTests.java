@@ -15,6 +15,8 @@ import net.minecraft.server.level.*;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
@@ -31,15 +33,86 @@ public class HundredRuntimeTests {
     private record Deferred(int ticks,Runnable action) {}
     private static final List<Deferred> deferred=new ArrayList<>();
     private static Runnable release=()->{};
+    private static final Deque<Runnable> instinctTeardown=new ArrayDeque<>();
+    private static MinecraftServer instinctServer;
+    private static int instinctStartTick;
     @SubscribeEvent(priority=EventPriority.LOWEST) public void tick(ServerTickEvent.Post e) {
+        if(instinctServer==e.getServer() && instinctServer.getTickCount()-instinctStartTick>=2400){
+            finishInstinct(new IllegalStateException("Instinct suite exceeded 2400 server ticks"));return;
+        }
         var batch=new ArrayList<>(deferred);deferred.clear();
         for(var task:batch) {
             if(task.ticks()>1){deferred.add(new Deferred(task.ticks()-1,task.action()));continue;}
-            try{task.action().run();}catch(Throwable ex){ex.printStackTrace();release.run();deferred.clear();}
+            try{task.action().run();}catch(Throwable ex){
+                if(instinctServer==e.getServer()){finishInstinct(ex);break;}
+                ex.printStackTrace();release.run();deferred.clear();
+            }
         }
     }
     static void after(int ticks,Runnable action){deferred.add(new Deferred(ticks,action));}
+    static void instinctCleanup(Runnable cleanup) {
+        if(instinctServer==null)throw new IllegalStateException("No instinct suite is running");
+        instinctTeardown.push(cleanup);
+    }
+    private static void finishInstinct(Throwable failure) {
+        while(!instinctTeardown.isEmpty()) {
+            try{instinctTeardown.pop().run();}catch(Throwable cleanup) {
+                if(failure==null)failure=cleanup;else if(failure!=cleanup)failure.addSuppressed(cleanup);
+            }
+        }
+        instinctServer=null;deferred.clear();
+        if(failure==null)System.out.println("HUNDRED_INSTINCT SUMMARY PASS (isolated server fixtures, not multiplayer balancing)");
+        else {failure.printStackTrace();System.out.println("HUNDRED_INSTINCT SUMMARY FAIL");}
+    }
+    private static int startInstinct(MinecraftServer server) {
+        if(!Boolean.getBoolean("hundred.testInstinct")||!server.isDedicatedServer())
+            throw new IllegalStateException("Run only on a disposable dedicated server with -Dhundred.testInstinct=true");
+        if(instinctServer!=null||!deferred.isEmpty()||!server.getPlayerList().getPlayers().isEmpty())
+            throw new IllegalStateException("Use an idle, empty test server");
+        var siege=HundredState.get(server);
+        if(siege.phase!=HundredState.Phase.IDLE||!siege.entities.isEmpty())
+            throw new IllegalStateException("Use a fresh test save with no raid reservations");
+        var level=server.overworld();
+        var spawning=level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING);
+        boolean oldSpawning=spawning.get(), raid=HundredConfig.INSTINCT_RAID.get(),
+                nativeWild=HundredConfig.INSTINCT_NATIVE_WILD.get(), otherWild=HundredConfig.INSTINCT_OTHER_WILD.get();
+        Difficulty difficulty=level.getDifficulty();
+        instinctServer=server;
+        instinctStartTick=server.getTickCount();
+        instinctCleanup(()->{
+            spawning.set(oldSpawning,server);server.setDifficulty(difficulty,true);
+            HundredConfig.INSTINCT_RAID.set(raid);HundredConfig.INSTINCT_NATIVE_WILD.set(nativeWild);
+            HundredConfig.INSTINCT_OTHER_WILD.set(otherWild);
+        });
+        try {
+            spawning.set(false,server);server.setDifficulty(Difficulty.NORMAL,true);
+            HundredConfig.INSTINCT_RAID.set(true);HundredConfig.INSTINCT_NATIVE_WILD.set(true);
+            HundredConfig.INSTINCT_OTHER_WILD.set(true);
+            HundredInstinctWildTests.run(server,()->HundredInstinctRaidTests.run(server,()->finishInstinct(null)));
+            return 1;
+        } catch(Throwable ex){finishInstinct(ex);return 0;}
+    }
     public HundredRuntimeTests(){NeoForge.EVENT_BUS.register(this);NeoForge.EVENT_BUS.register(HundredCombatTrial.class);NeoForge.EVENT_BUS.register(HundredRealmTests.class);NeoForge.EVENT_BUS.register(HundredBossView.class);}
+    @SubscribeEvent(priority=EventPriority.HIGHEST)
+    public void instinctHuiReproduction(ServerTickEvent.Post event){
+        if(!Boolean.getBoolean("hundred.forceHui")||instinctServer!=event.getServer())return;
+        var s=HundredState.get(event.getServer());
+        if((s.phase!=HundredState.Phase.ACTIVE&&!(s.phase==HundredState.Phase.WARNING&&s.warningTicks<=0))
+                ||s.wave!=0||s.spawned!=0||s.perWave!=5)return;
+        var random=event.getServer().overworld().random;
+        for(long seed=0;seed<1000;seed++){
+            random.setSeed(seed);random.nextInt(1);
+            if(random.nextInt(HundredRealms.pool(0).size())==0){random.setSeed(seed);break;}
+        }
+    }
+    @SubscribeEvent(priority=EventPriority.LOWEST,receiveCanceled=true)
+    public void instinctTargetTrace(net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent event){
+        if(!Boolean.getBoolean("hundred.traceInstinct")||!(event.getEntity() instanceof Mob mob)
+                ||!HundredSafety.marked(mob)||mob.getTarget()==event.getNewAboutToBeSetTarget())return;
+        System.out.println("HUNDRED_TARGET_WRITE "+mob.getType()+" old="+mob.getTarget()+" new="+event.getNewAboutToBeSetTarget()+" canceled="+event.isCanceled()+" callers="
+            +Arrays.stream(Thread.currentThread().getStackTrace()).filter(f->f.getClassName().contains("guzhenren")
+                ||f.getClassName().contains("Goal")||f.getClassName().equals("net.minecraft.world.entity.Mob")).limit(14).toList());
+    }
     @SubscribeEvent(priority=EventPriority.LOWEST) public void canceledJoin(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) {
         if(event.getEntity().getPersistentData().hasUUID(HundredFinalBoss.CHILD))HundredBossTests.observedChildren.add(BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).getPath());
         if(event.getEntity().getPersistentData().getBoolean("HundredCancelFixture"))event.setCanceled(true);
@@ -52,6 +125,7 @@ public class HundredRuntimeTests {
                 System.out.println("HUNDRED_TEST fixture chunks forced in isolated test world only");return 1;
             }))
             .then(Commands.literal("run").executes(c->{try{run(c.getSource().getServer());return 1;}catch(Throwable ex){ex.printStackTrace();return 0;}}))
+            .then(Commands.literal("instinct").executes(c->startInstinct(c.getSource().getServer())))
             .then(Commands.literal("stress").executes(c->{try{stress(c.getSource().getServer());return 1;}catch(Throwable ex){ex.printStackTrace();release.run();return 0;}}))
             .then(Commands.literal("soak").executes(c->{try{stress(c.getSource().getServer(),1200);return 1;}catch(Throwable ex){ex.printStackTrace();release.run();return 0;}}))
             .then(Commands.literal("combat").executes(c->{HundredCombatTrial.start(c.getSource().getServer());return 1;}))
@@ -86,7 +160,10 @@ public class HundredRuntimeTests {
     }
     private static void run(MinecraftServer server) {
         passed=0;ServerLevel level=server.overworld();HundredState s=HundredState.get(server);
-        check(GuzhenrenVersion.detect()==(Boolean.getBoolean("hundred.test1122")?GuzhenrenVersion.V1122:GuzhenrenVersion.V98),"actual base-mod fingerprint");
+        var expectedBase=GuzhenrenVersion.V98;
+        if(Boolean.getBoolean("hundred.test1122"))expectedBase=GuzhenrenVersion.V1122;
+        if(Boolean.getBoolean("hundred.testSect"))expectedBase=GuzhenrenVersion.VSECT;
+        check(GuzhenrenVersion.detect()==expectedBase,"actual base-mod fingerprint: "+expectedBase.label());
         boolean oldDefault=HundredConfig.ENABLED_BY_DEFAULT.get();
         HundredConfig.ENABLED_BY_DEFAULT.set(true);HundredConfig.UNVALIDATED_TEST_POOL.set(true);
         HundredState fresh=new HundredState();
@@ -245,7 +322,9 @@ public class HundredRuntimeTests {
     }
     private static void killLive(HundredState s,ServerLevel level) {
         for(UUID id:new ArrayList<>(s.entities.keySet())){
-            Entity e=level.getEntity(id);if(e instanceof LivingEntity living&&living.isAlive())living.hurt(level.damageSources().genericKill(),Float.MAX_VALUE);
+            Entity e=level.getEntity(id);
+            if(e instanceof LivingEntity living&&living.isAlive()&&!HundredFinalBoss.isBoss(living))
+                living.hurt(level.damageSources().genericKill(),Float.MAX_VALUE);
         }
     }
     private static void pollNormal(MinecraftServer server,HundredState s,ServerLevel level,int attempts) {
@@ -279,7 +358,14 @@ public class HundredRuntimeTests {
             System.out.println("HUNDRED_TEST SUMMARY PASS "+passed+"; restart fixture saved; server-side fake players are NOT client combat acceptance");return;
         }
         if(attempts>80)throw new AssertionError("final wave did not finish: status="+s.clock.status()+" phase="+s.phase+" beasts="+s.killed+"/"+s.totalPlanned+" boss="+s.bossKilled+"/"+s.bossPlanned+" defeated="+s.finalBossDefeated+" result="+s.lastResult+" tracked="+s.entities.keySet().stream().map(id->{var e=level.getEntity(id);return id+":"+(e==null?"missing":e.getType()+" alive="+e.isAlive()+" removed="+e.isRemoved()+(e instanceof LivingEntity l?" health="+l.getHealth():""));}).toList());
-        killLive(s,level);after(4,()->pollFinal(server,s,level,attempts+1));
+        killLive(s,level);
+        if(s.finalBossId!=null&&level.getEntity(s.finalBossId) instanceof LivingEntity boss&&boss.isAlive()){
+            ServerPlayer participant=server.getPlayerList().getPlayers().getFirst();
+            // Drive the player-attributed death contract tested by HundredBossTests.
+            boss.die(level.damageSources().playerAttack(participant));
+            boss.setHealth(0);
+        }
+        after(4,()->pollFinal(server,s,level,attempts+1));
     }
     @SuppressWarnings("unchecked") private static List<ServerPlayer> mutablePlayers(MinecraftServer server) {
         // NeoForge exposes an unmodifiable view; test-only fixture touches the backing list.

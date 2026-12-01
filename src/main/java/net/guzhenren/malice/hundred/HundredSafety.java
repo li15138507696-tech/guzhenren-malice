@@ -28,8 +28,8 @@ public final class HundredSafety {
     public static boolean isMinion(LivingEntity e) {return e.getPersistentData().getBoolean(MINION);}
     public static String gate() {
         var version=GuzhenrenVersion.detect();
-        if(version!=GuzhenrenVersion.V98&&version!=GuzhenrenVersion.V104&&version!=GuzhenrenVersion.V1122)
-            return "百天模式仅支持已核对的蛊真人9.8、10.4或11.22宗门家族优化版";
+        if(version!=GuzhenrenVersion.V98&&version!=GuzhenrenVersion.V104&&!Hundred1122.enabled())
+            return "百天模式仅支持已核对的蛊真人9.8、10.4、11.22和大爱仙尊宗门更新版";
         if(!HundredConfig.UNVALIDATED_TEST_POOL.get())return "候选池尚未完成客户端战斗/建筑验收。仅独立测试世界可设置 allowUnvalidatedPoolInTestWorld=true；正式安全池尚未放行";
         return null;
     }
